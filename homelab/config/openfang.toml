@@ -16,18 +16,10 @@ api_listen = "0.0.0.0:4200"
 # OpenFang resolves api_key_env at start; not specified here directly.
 
 # ─── Default model ───────────────────────────────────────────────────
-# Fleet default — routes through LiteLLM at the cluster gateway. The
-# OpenAI-compatible provider matches LiteLLM's interface.
-#
-# `chat` is the fleet default everywhere (vllm-chat on thebeast / RTX 4090,
-# QuantTrio Qwen3.5-27B-AWQ-INT4, ~80 tok/s, 20 K input ctx). `long` and
-# `frontier` are opt-in per-task via `model_override` in schedules and
-# subagent specs — see homelab/k8s/schedules-job.yaml for the pinning
-# pattern (frontier for daily synthesis, chat for high-frequency dashboard
-# refresh, long for ad-hoc multi-graph reads).
+# No API or interactive fallback for the suspended specialist.
 [default_model]
 provider = "openai_compatible"
-model = "chat"
+model = "worker-thebeast-private-agent"
 base_url = "http://litellm.inference.svc.cluster.local:4000/v1"
 api_key_env = "LITELLM_API_KEY"
 
@@ -97,7 +89,7 @@ shared_secret_env = "OFP_SHARED_SECRET"
 # "agent card") for OpenFang's discovery.
 
 [a2a]
-enabled = true
+enabled = false
 listen = true  # Accept inbound A2A from siblings (e.g. handoff results)
 
   [[a2a.peers]]
@@ -127,7 +119,7 @@ max_summary_tokens = 1024
 # ─── Channel adapters ────────────────────────────────────────────────
 
 [matrix]
-enabled = true
+enabled = false
 homeserver_env = "MATRIX_HOMESERVER"
 homeserver = "https://conduit.leopaska.xyz"  # default if env unset
 access_token_env = "MATRIX_ACCESS_TOKEN"
@@ -137,13 +129,13 @@ default_room = "!homelab:leopaska.xyz"
 # OpenFang enforces via the [quiet_hours] section below.
 
 [telegram]
-enabled = true
+enabled = false
 bot_token_env = "TELEGRAM_BOT_TOKEN"
 allowed_users = []  # Empty = trust the bot's per-prefix routing
 prefix = "/vetinari"
 
 [ntfy]
-enabled = true
+enabled = false
 outbound_only = true
 default_topic_url = "https://ntfy.leopaska.xyz/vetinari"
 escalation_topic_url = "https://ntfy.leopaska.xyz/leo-ops"
@@ -153,7 +145,7 @@ bearer_token_env = "NTFY_TOKEN"
 # 0.6.x exposes a generic `webhook` adapter for this kind of proxied
 # channel.
 [bluebubbles]
-enabled = true
+enabled = false
 type = "webhook"
 base_url = "http://bluebubbles-proxy.agents-shared.svc.cluster.local:8080"
 api_key_env = "BLUEBUBBLES_API_KEY"
@@ -230,142 +222,21 @@ on_trigger = "graceful_exit"
 
 # ─── Approval policy ─────────────────────────────────────────────────
 [approval]
-# Vetinari runs unattended (cron + heartbeat, no human at the console).
-# The default policy gates shell_exec behind a human approval prompt that
-# can never be answered under cron — so it times out and silently denies
-# every gated tool call. This agent is declared [autonomous] and its reach
-# is already constrained by the tools + shell allowlists in agent.toml, so
-# auto-approve tool execution on autonomous turns. The runtime still
-# enforces the per-tool capability filter, the shell allowlist, the
-# exec-policy, the file_roots sandbox, and the subprocess metacharacter
-# guard — this only removes the human-in-the-loop gate that cannot be
-# satisfied without an operator present. Honored only when the agent
-# manifest has an [autonomous] section (Vetinari does).
-auto_approve_autonomous = true
+# A routine checked deployment does not authorize agent tool calls.
+auto_approve_autonomous = false
 
-# ─── Heartbeat ───────────────────────────────────────────────────────
 [heartbeat]
-enabled = true
-interval = "30m"
-# Kernel health checks use seconds, not the human interval above. Match
-# Vetinari's 30m cadence so normal idle time is not reported as unhealthy.
-default_timeout_secs = 1800
-offset_minutes = 5  # :05 and :35 — 5-min offsets vs each sibling
-checks = [
-  "sibling_health",         # GET /health on each sibling's gateway URL
-  "sibling_journal_recency", # latest journal write timestamp per sibling
-  "open_loops_aging",        # flag :status:: open older than 24h
-  "killswitch_drift",        # weekly cron, but a quick check every heartbeat too
-]
-notify_on = ["P0", "P1"]
+enabled = false
 
-# ─── Cron tasks ──────────────────────────────────────────────────────
 [cron]
+tasks = []
 
-  [[cron.tasks]]
-  name = "memory-consolidate"
-  schedule = "15 4 * * *"  # 04:15 — staggered after Sancho (03:50)
-  prompt = """
-  Run memory consolidation on yesterday's journals across all 4 agents.
-  Read journals/Vetinari-{yesterday}.md, journals/Frick-{yesterday}.md,
-  journals/Frack-{yesterday}.md, journals/Sancho-{yesterday}.md.
-  Distill cross-agent decisions to pages/ai-memory/Vetinari/decisions.md.
-  Note coordination patterns that worked / didn't to
-  pages/ai-memory/Vetinari/coordination-patterns.md.
-  """
-  delivery = []  # silent
-
-  [[cron.tasks]]
-  name = "strategic-outlook"
-  schedule = "15 6 * * *"  # 06:15 — Sancho's 07:00 briefing reads this
-  prompt = """
-  Synthesize the next 24 hours across all 4 lanes:
-    - Sancho: read pages/world/calendar-context.md (Sancho refreshes at 06:00)
-    - Frack: read pages/world/businesses.md (Frack refreshes at 06:30)
-    - Frick: read pages/world/homelab-state.md (Frick refreshes at 06:00)
-    - Open-loops: read pages/world/open-loops.md
-  Produce a 4-paragraph strategic outlook covering the day's priorities,
-  cross-agent dependencies, and risks. Write to
-  pages/world/strategic-outlook.md.
-  """
-  delivery = []  # silent — Sancho's 07:00 briefing ingests this
-
-  [[cron.tasks]]
-  name = "open-loops-triage"
-  schedule = "30 17 * * *"  # 17:30 daily
-  prompt = """
-  Read pages/world/open-loops.md. For each block:
-    - If :status:: done with timestamp >24h, archive to
-      pages/world/open-loops-archive-YYYY-MM.md
-    - If :status:: open with no progress in 24h+, mark :stale:: true
-      and note the SLA breach
-    - If :owner:: doesn't match current agent capacity (e.g. Frack is
-      buried in customer comms but holds 5 P2s), propose reassignment
-      with a child block :proposed-owner:: and ping the new owner
-  Send a one-line summary via BlueBubbles/iMessage if any reassignments occurred.
-  """
-  delivery = ["bluebubbles_if_changes"]
-
-  [[cron.tasks]]
-  name = "state-of-the-union"
-  schedule = "0 22 * * *"  # 22:00 daily — last fire before quiet hours
-  prompt = """
-  Synthesize today across all 4 lanes:
-    - Cluster (Frick): incidents, deploys, thermal events, ArgoCD drift
-    - Businesses (Frack): customer interactions, Stripe events, deploys, comms
-    - Personal (Sancho): calendar adherence, inbox, follow-ups completed
-    - Coordination (me): handoffs facilitated, SLA breaches, KILLSWITCH events
-  Read each agent's journal for today and the audit log entries.
-  Write the canonical state-of-the-union to pages/world/state-of-the-union.md.
-  Send a 2-paragraph summary via BlueBubbles/iMessage.
-  """
-  delivery = ["bluebubbles"]
-
-  [[cron.tasks]]
-  name = "killswitch-drift-check"
-  schedule = "0 2 * * 1"  # Sunday 02:00 weekly (OpenFang cron uses 1=Sunday)
-  prompt = """
-  Read each agent's running config (Frick: settings.json, Frack:
-  openclaw.json, Sancho: hermes.toml). Compare each agent's
-  require_confirmation / confirm list against the canonical lists in
-  KILLSWITCH.md §4. Flag any agent whose enforced list is a subset of
-  the canonical (i.e. weakened). For each drift, append a block to
-  pages/world/open-loops.md with :owner:: leo :priority:: P1.
-  """
-  delivery = ["bluebubbles_if_drift"]
-
-  [[cron.tasks]]
-  name = "weekly-system-review"
-  schedule = "0 9 * * 1"  # Sunday 09:00 weekly (OpenFang cron uses 1=Sunday)
-  prompt = """
-  Week-over-week review:
-    - Heartbeat health per agent (frequency, missed beats)
-    - Open-loops throughput (opened / closed / stale this week)
-    - KILLSWITCH events (gated actions confirmed vs denied)
-    - Cross-agent handoffs (count, latency, success rate)
-    - Coordination decisions made and their outcomes
-  Identify 1-3 patterns and propose adjustments (cron staggering,
-  scope clarifications, handoff rule tweaks).
-  Write to pages/ai-memory/Vetinari/weekly-reviews/YYYY-MM-DD.md.
-  Send 3-bullet summary via BlueBubbles/iMessage.
-  """
-  delivery = ["bluebubbles"]
-
-# ─── Fleet event bus ─────────────────────────────────────────────────
-# Durable async A2A backbone shared by all seven agents. Backed by
-# Postgres LISTEN/NOTIFY on the `fleet` database (schema in
-# scripts/agents/sql/fleet-schema.sql, applied declaratively by
-# argocd/apps/_postgres/fleet-schema-job.yaml in the homelab repo).
-# Connection string sealed in vetinari-secrets as FLEET_DATABASE_URL.
 [fleet]
-enabled = true
+enabled = false
 agent_id = "vetinari"
 database_url_env = "FLEET_DATABASE_URL"
 notify_channel = "fleet_events_new"
-# Vetinari is chief of staff — coordinates the fleet. He wakes for
-# every event, period. The audit-chain mirror needs the full firehose
-# anyway.
-inbound_predicate = "true"
+inbound_predicate = "false"
 
 # ─── Logging / telemetry ─────────────────────────────────────────────
 [logging]

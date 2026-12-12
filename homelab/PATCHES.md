@@ -4,6 +4,16 @@ Track non-additive changes (i.e. anything that touches files outside
 `homelab/`). Additive changes — files added under `homelab/` —
 do not need entries here, since they cannot conflict with upstream.
 
+## Suspension, December 2026
+
+The [originating project](https://github.com/RightNow-AI/openfang) is archived.
+Its last release is 0.6.9. Preserve the patched workspace at 0.6.10 without
+downgrading it or migrating state. The image build checks the CLI version.
+The controller stays at zero. The scheduler seed, heartbeat, event stream,
+paid fallback, autonomous approval, personal graph writes and message channels
+are off. Review persisted schedules on a copy before any isolated trial.
+Historical patch descriptions below explain the implementation.
+
 ## Active patches
 
 ### runtime-autonomous-graph-write: let autonomous turns persist to graph + run gated tools

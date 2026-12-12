@@ -43,12 +43,12 @@ COPY packages ./packages
 # rust-toolchain pin — upstream uses it, we honor it
 COPY rust-toolchain.toml ./
 
-ARG LTO=true
-ARG CODEGEN_UNITS=1
+ARG LTO=false
+ARG CODEGEN_UNITS=8
 ENV CARGO_PROFILE_RELEASE_LTO=${LTO} \
     CARGO_PROFILE_RELEASE_CODEGEN_UNITS=${CODEGEN_UNITS}
 
-RUN cargo build --release --bin openfang \
+RUN cargo build --locked -j 2 --release --bin openfang \
  && strip target/release/openfang
 
 # ─── Stage 2: runtime ────────────────────────────────────────────────
@@ -56,6 +56,7 @@ RUN cargo build --release --bin openfang \
 # all build deps in the image). For our cluster image we shrink to
 # debian-slim + only the runtime tools Vetinari actually invokes.
 FROM debian:bookworm-slim
+LABEL org.opencontainers.image.version="0.6.10"
 
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
@@ -105,6 +106,7 @@ RUN useradd -m -u 1000 -s /bin/bash openfang \
 
 USER openfang
 WORKDIR /home/openfang
+RUN openfang --version | grep -F "0.6.10"
 
 ENV OPENFANG_HOME=/data/openfang \
     RUST_LOG=info,openfang=info

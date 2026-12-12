@@ -13,7 +13,7 @@ jobs:
   build:
     name: build
     runs-on: docker
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - name: Check source and prepare checkout
         env:

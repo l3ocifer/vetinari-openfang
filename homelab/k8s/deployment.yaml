@@ -8,10 +8,8 @@ metadata:
     app.kubernetes.io/name: vetinari
     app.kubernetes.io/component: agent
 spec:
-  # PAUSED 2026-08-22 — inference lane reserved for laptop/dev setup until alef's 3090
-  # is back. Reversal: `git revert` this commit (see homelab docs/agents-inference-pause.md).
-  replicas: 0  # was: replicas: 1  # OpenFang's audit chain is single-writer; canonical
-               # memory in Postgres provides the HA story.
+  # Archived upstream. Keep the controller off and preserve all claims.
+  replicas: 0
   strategy:
     type: Recreate
   selector:
@@ -175,12 +173,7 @@ spec:
             - { name: graph-quirm,    mountPath: /data/graphs/quirm,    readOnly: true }
             - { name: graph-vimes,    mountPath: /data/graphs/vimes,    readOnly: true }
             - { name: graph-puck,     mountPath: /data/graphs/puck,     readOnly: true }
-            - { name: graph-leo,      mountPath: /data/graphs/leo }
-              # NOT readOnly — Vetinari writes to pages/world/{open-loops,
-              # state-of-the-union, strategic-outlook,orchestrations}.md
-              # and pages/agent-contributions/vetinari/. Per-file write
-              # enforcement happens in OpenFang's runtime memory layer
-              # (memory.logseq.graphs[].writable_paths in openfang.toml).
+            - { name: graph-leo,      mountPath: /data/graphs/leo,      readOnly: true }
       volumes:
         - { name: state,            persistentVolumeClaim: { claimName: vetinari-state } }
         - { name: persona,          configMap: { name: vetinari-persona } }

@@ -14,7 +14,7 @@ resources:
   - service.yaml
   - ingressroute.yaml
   - deployment.yaml
-  - schedules-job.yaml   # high-frequency subagent loop seed (idempotent)
+  # schedules-job.yaml is deliberately excluded during suspension.
 
 # ConfigMap generators — kustomize hashes content so any persona /
 # config edit causes a Deployment rollout (Pod template hash changes).
